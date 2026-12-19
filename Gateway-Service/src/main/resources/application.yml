@@ -1,0 +1,15 @@
+server:
+  port: 8181
+
+spring:
+  application:
+    name: Gateway-Service
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: true
+              lower-case-service-id: true

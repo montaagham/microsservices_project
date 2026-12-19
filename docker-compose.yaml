@@ -1,0 +1,118 @@
+#nom de projet
+name: calcul-eureka
+#services: liste des contenaires 
+services:
+  mysql:
+  #utilisation d'une image de docker Hub exist déjà
+    image: mysql:8.4
+    container_name: mysql
+    #les variable d'environnement dans le contenaire
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: calculdb1
+    #les port A:B le port B de contenaire dans le port A de mon pc  
+    ports:
+      - "3307:3306"     
+    #stockage dans le contenaire   
+    volumes:
+      - mysql-data:/var/lib/mysql
+    #tester si le contenaire travaille comme il faut 
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  eureka-service:
+    build: ./Eureka-Service
+    container_name: eureka-service
+    ports:
+      - "8761:8761"
+    environment:
+      EUREKA_SERVER_ENABLESELFPRESERVATION: "false"
+      EUREKA_SERVER_EVICTIONINTERVALTIMERINMS: "5000"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info,prometheus"  
+      MANAGEMENT_METRICS_TAGS_APPLICATION: "eureka-service"
+
+  calculatrice-service:
+    build: ./Caculatrice-Service
+    container_name: calculatrice-service
+    ports:
+      - "8084:8084"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/calculdb1
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      SPRING_APPLICATION_JSON: '{"eureka":{"client":{"serviceUrl":{"defaultZone":"http://eureka-service:8761/eureka/"}}}}'
+      #EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-service:8761/eureka/
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      EUREKA_CLIENT_REGISTERWITHEUREKA: "true"
+      EUREKA_CLIENT_FETCHREGISTRY: "true"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info,prometheus"   
+      MANAGEMENT_METRICS_TAGS_APPLICATION: "calculatrice-service"   
+    #l'ordre d'execution entre les services
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka-service:
+        condition: service_started
+
+  calculstatistique-service:
+    build: ./CalculStatistique-Service
+    container_name: calculstatistique-service
+    ports:
+      - "8083:8083"        
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/calculdb1
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      SPRING_APPLICATION_JSON: '{"eureka":{"client":{"serviceUrl":{"defaultZone":"http://eureka-service:8761/eureka/"}}}}'
+      #EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-service:8761/eureka/
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info,prometheus"   
+      MANAGEMENT_METRICS_TAGS_APPLICATION: "calculstatistique-service"   
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka-service:
+        condition: service_started
+
+  gateway-service:
+    build: ./Gateway-Service
+    container_name: gateway-service
+    ports:
+      - "8181:8181"        
+    environment:
+      SPRING_APPLICATION_JSON: '{"eureka":{"client":{"serviceUrl":{"defaultZone":"http://eureka-service:8761/eureka/"}}}}'
+      #EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-service:8761/eureka/
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info,prometheus"   
+      MANAGEMENT_METRICS_TAGS_APPLICATION: "gateway-service"  
+    depends_on:
+      - eureka-service
+
+  prometheus:                                                               
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - eureka-service
+
+  grafana:                                                                  
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  mysql-data:
+  grafana-data:                
